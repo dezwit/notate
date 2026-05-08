@@ -751,36 +751,38 @@ class OnyxCanvasView
 
         private fun scaleRectForEpd(logicalRect: Rect): Rect {
             val metrics = context.resources.displayMetrics
-            val physicalSize = getPhysicalDisplaySize() ?: return logicalRect
-            val (physicalWidth, physicalHeight) = physicalSize
-            val normalMapping =
-                physicalWidth / metrics.widthPixels.toFloat() to
-                    physicalHeight / metrics.heightPixels.toFloat()
-            val transposedMapping =
-                physicalHeight / metrics.widthPixels.toFloat() to
-                    physicalWidth / metrics.heightPixels.toFloat()
-            // Pick the axis mapping where X/Y scales are closest. With correct width↔width and
-            // height↔height pairing, both axes should need nearly the same scale factor.
-            val (scaleX, scaleY) =
-                if (abs(normalMapping.first - normalMapping.second) <=
-                    abs(transposedMapping.first - transposedMapping.second)
-                ) {
-                    normalMapping
-                } else {
-                    transposedMapping
-                }
-            // Scales at or below 1 mean no hardware-space expansion is needed.
-            if (scaleX <= 1f && scaleY <= 1f) return logicalRect
 
-            // Return the hardware-mapped coordinates, rounding outward to avoid shrinking
-            // the limit/exclusion regions after scaling.
-            return Rect(
-                kotlin.math.floor(logicalRect.left * scaleX.toDouble()).toInt(),
-                kotlin.math.floor(logicalRect.top * scaleY.toDouble()).toInt(),
-                kotlin.math.ceil(logicalRect.right * scaleX.toDouble()).toInt(),
-                kotlin.math.ceil(logicalRect.bottom * scaleY.toDouble()).toInt(),
-            )
+            // Strategy 1: Display.Mode.physicalWidth/Height — true hardware pixels on most devices.
+            // Handles rotated physical orientation via transposed mapping.
+            // On older Onyx firmware this may return the same DPI-scaled value as widthPixels
+            // (scale = 1), in which case we fall through to Strategy 2.
+            val physicalSize = getPhysicalDisplaySize()
+            if (physicalSize != null) {
+                val (physW, physH) = physicalSize
+                val normal = physW / metrics.widthPixels.toFloat() to physH / metrics.heightPixels.toFloat()
+                val transposed = physH / metrics.widthPixels.toFloat() to physW / metrics.heightPixels.toFloat()
+                val (scaleX, scaleY) =
+                    if (abs(normal.first - normal.second) <= abs(transposed.first - transposed.second)) normal else transposed
+                if (scaleX > 1f || scaleY > 1f) {
+                    return scaleRect(logicalRect, scaleX, scaleY)
+                }
+            }
+
+            // Strategy 2: On Onyx devices with per-app "Screen DPI" set above the panel's physical
+            // DPI, widthPixels is divided by density. Density is then the exact hardware scale factor.
+            if (metrics.xdpi > 0f && metrics.densityDpi > metrics.xdpi) {
+                return scaleRect(logicalRect, metrics.density, metrics.density)
+            }
+
+            return logicalRect
         }
+
+        private fun scaleRect(rect: Rect, scaleX: Float, scaleY: Float) = Rect(
+            kotlin.math.floor(rect.left * scaleX.toDouble()).toInt(),
+            kotlin.math.floor(rect.top * scaleY.toDouble()).toInt(),
+            kotlin.math.ceil(rect.right * scaleX.toDouble()).toInt(),
+            kotlin.math.ceil(rect.bottom * scaleY.toDouble()).toInt(),
+        )
 
         fun setExclusionRects(rects: List<Rect>) {
             exclusionRects.clear()
