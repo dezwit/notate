@@ -737,14 +737,42 @@ class OnyxCanvasView
             }
         }
 
+        private fun scaleRectForEpd(rect: Rect): Rect {
+            val wm = context.getSystemService(android.content.Context.WINDOW_SERVICE) as android.view.WindowManager
+            val realMetrics = android.util.DisplayMetrics()
+            @Suppress("DEPRECATION")
+            wm.defaultDisplay.getRealMetrics(realMetrics)
+            val lm = context.resources.displayMetrics
+
+            var scaleX = realMetrics.widthPixels.toFloat() / lm.widthPixels
+            var scaleY = realMetrics.heightPixels.toFloat() / lm.heightPixels
+
+            if (scaleX < 1.05f && lm.xdpi > 0f && lm.densityDpi > lm.xdpi * 1.1f) {
+                scaleX = lm.density
+                scaleY = lm.density
+            }
+
+            if (scaleX <= 1.0f && scaleY <= 1.0f) return rect
+
+            return Rect(
+                kotlin.math.floor(rect.left * scaleX.toDouble()).toInt(),
+                kotlin.math.floor(rect.top * scaleY.toDouble()).toInt(),
+                kotlin.math.ceil(rect.right * scaleX.toDouble()).toInt(),
+                kotlin.math.ceil(rect.bottom * scaleY.toDouble()).toInt(),
+            )
+        }
+
         fun setExclusionRects(rects: List<Rect>) {
             exclusionRects.clear()
             exclusionRects.addAll(rects)
-            touchHelper?.let {
-                val limit = Rect()
-                getLocalVisibleRect(limit)
-                it.setLimitRect(limit, exclusionRects)
-            }
+
+            val limit = Rect()
+            getGlobalVisibleRect(limit)
+
+            val hardwareLimit = scaleRectForEpd(limit)
+            val hardwareExclusions = exclusionRects.map { scaleRectForEpd(it) }
+
+            touchHelper?.setLimitRect(hardwareLimit, hardwareExclusions)
         }
 
         suspend fun clear() {
@@ -864,10 +892,10 @@ class OnyxCanvasView
             }
             com.alexdremov.notate.util.OnyxSystemHelper
                 .ignoreSystemSideButton(this)
-            val limit = Rect()
-            getLocalVisibleRect(limit)
+
+            setExclusionRects(exclusionRects.toList())
+
             touchHelper?.apply {
-                setLimitRect(limit, exclusionRects)
                 openRawDrawing()
                 setRawDrawingEnabled(true)
                 setRawDrawingRenderEnabled(true)
